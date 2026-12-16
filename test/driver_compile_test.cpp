@@ -8,6 +8,7 @@
 #if defined(ESP_PLATFORM) && defined(CONFIG_IDF_TARGET_ESP32S3)
 #include "roo_display/driver/esp32s3_dma_parallel_rgb565.h"
 #endif
+#include "roo_display/driver/common/rgb_panel_pins.h"
 #include "roo_display/driver/gc9a01a.h"
 #include "roo_display/driver/ili9341.h"
 #include "roo_display/driver/ili9486.h"
@@ -27,6 +28,60 @@ namespace {
 template <typename T>
 constexpr bool IsComplete() {
   return sizeof(T) > 0;
+}
+
+// Verifies the two ESP-IDF GPIO field types and both RGB565 byte orders.
+TEST(DriverCompileTest, RgbPanelPins) {
+  enum class Gpio : int {};
+  struct Wiring {
+    int8_t hsync = 16;
+    int8_t vsync = 17;
+    int8_t de = 18;
+    int8_t pclk = 19;
+    int8_t b0 = 0;
+    int8_t b1 = 1;
+    int8_t b2 = 2;
+    int8_t b3 = 3;
+    int8_t b4 = 4;
+    int8_t g0 = 5;
+    int8_t g1 = 6;
+    int8_t g2 = 7;
+    int8_t g3 = 8;
+    int8_t g4 = 9;
+    int8_t g5 = 10;
+    int8_t r0 = 11;
+    int8_t r1 = 12;
+    int8_t r2 = 13;
+    int8_t r3 = 14;
+    int8_t r4 = 15;
+    bool bswap = false;
+  } wiring;
+  auto verify = [&](auto pin) {
+    using Pin = decltype(pin);
+    struct Panel {
+      Pin hsync_gpio_num;
+      Pin vsync_gpio_num;
+      Pin de_gpio_num;
+      Pin pclk_gpio_num;
+      Pin disp_gpio_num;
+      Pin data_gpio_nums[16];
+    } panel{};
+    for (bool swap : {false, true}) {
+      wiring.bswap = swap;
+      roo_display::esp32s3_dma::internal::SetPanelPins(panel, wiring);
+      EXPECT_EQ(static_cast<int>(panel.hsync_gpio_num), 16);
+      EXPECT_EQ(static_cast<int>(panel.vsync_gpio_num), 17);
+      EXPECT_EQ(static_cast<int>(panel.de_gpio_num), 18);
+      EXPECT_EQ(static_cast<int>(panel.pclk_gpio_num), 19);
+      EXPECT_EQ(static_cast<int>(panel.disp_gpio_num), -1);
+      for (int i = 0; i < 16; ++i) {
+        EXPECT_EQ(static_cast<int>(panel.data_gpio_nums[i]),
+                  swap ? (i + 8) % 16 : i);
+      }
+    }
+  };
+  verify(0);
+  verify(Gpio{});
 }
 
 TEST(DriverCompileTest, InstantiateDriverTemplates) {

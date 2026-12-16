@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "roo_display/driver/common/rgb_panel.h"
+#ifdef ESP32
+#include "sdkconfig.h"
+#endif
 
 #if defined(ESP32) && (CONFIG_IDF_TARGET_ESP32S3)
 
@@ -12,13 +14,14 @@
 
 #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 1, 0)
 
+#include "roo_display/driver/common/rgb_panel.h"
+
 // #define LOG_LOCAL_LEVEL ESP_LOG_DEBUG
 
 #include <stdlib.h>
 #include <sys/cdefs.h>
 #include <sys/param.h>
 #include <string.h>
-#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"

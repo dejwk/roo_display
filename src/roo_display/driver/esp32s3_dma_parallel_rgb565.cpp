@@ -12,6 +12,7 @@
 #include "roo_backport.h"
 #include "roo_backport/byte.h"
 #include "roo_display/driver/common/rgb_bounce_buffer.h"
+#include "roo_display/driver/common/rgb_panel_pins.h"
 #include "roo_display/driver/esp32s3_dma_parallel_rgb565.h"
 #include "roo_display/hal/async_blit.h"
 #include "roo_logging.h"
@@ -141,10 +142,7 @@ AllocatedPanel AllocatePanel(const Config& config) {
   cfg.sram_trans_align = 8;
   cfg.psram_trans_align = 64;
 #endif
-  cfg.hsync_gpio_num = config.hsync;
-  cfg.vsync_gpio_num = config.vsync;
-  cfg.de_gpio_num = config.de;
-  cfg.pclk_gpio_num = config.pclk;
+  internal::SetPanelPins(cfg, config);
 
 #ifndef LEGACY_RGBPANEL
   CHECK_GT(config.width, 0);
@@ -166,44 +164,6 @@ AllocatedPanel AllocatePanel(const Config& config) {
   cfg.dma_burst_size = 32;
 #endif
 #endif
-
-  if (config.bswap) {
-    cfg.data_gpio_nums[0] = config.g3;
-    cfg.data_gpio_nums[1] = config.g4;
-    cfg.data_gpio_nums[2] = config.g5;
-    cfg.data_gpio_nums[3] = config.r0;
-    cfg.data_gpio_nums[4] = config.r1;
-    cfg.data_gpio_nums[5] = config.r2;
-    cfg.data_gpio_nums[6] = config.r3;
-    cfg.data_gpio_nums[7] = config.r4;
-    cfg.data_gpio_nums[8] = config.b0;
-    cfg.data_gpio_nums[9] = config.b1;
-    cfg.data_gpio_nums[10] = config.b2;
-    cfg.data_gpio_nums[11] = config.b3;
-    cfg.data_gpio_nums[12] = config.b4;
-    cfg.data_gpio_nums[13] = config.g0;
-    cfg.data_gpio_nums[14] = config.g1;
-    cfg.data_gpio_nums[15] = config.g2;
-  } else {
-    cfg.data_gpio_nums[0] = config.b0;
-    cfg.data_gpio_nums[1] = config.b1;
-    cfg.data_gpio_nums[2] = config.b2;
-    cfg.data_gpio_nums[3] = config.b3;
-    cfg.data_gpio_nums[4] = config.b4;
-    cfg.data_gpio_nums[5] = config.g0;
-    cfg.data_gpio_nums[6] = config.g1;
-    cfg.data_gpio_nums[7] = config.g2;
-    cfg.data_gpio_nums[8] = config.g3;
-    cfg.data_gpio_nums[9] = config.g4;
-    cfg.data_gpio_nums[10] = config.g5;
-    cfg.data_gpio_nums[11] = config.r0;
-    cfg.data_gpio_nums[12] = config.r1;
-    cfg.data_gpio_nums[13] = config.r2;
-    cfg.data_gpio_nums[14] = config.r3;
-    cfg.data_gpio_nums[15] = config.r4;
-  }
-
-  cfg.disp_gpio_num = -1;
 
   cfg.flags.disp_active_low = 0;
 

@@ -1,12 +1,12 @@
 #if defined(ESP_PLATFORM) && !defined(ROO_TESTING)
 
-#include "roo_display/hal/esp32/spi_dma.h"
-
 #include "esp_attr.h"
 #include "esp_err.h"
+#include "esp_idf_version.h"
 #include "esp_intr_alloc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "roo_display/hal/esp32/spi_dma.h"
 #include "roo_display/hal/esp32/spi_reg.h"
 #include "roo_logging.h"
 
@@ -22,6 +22,45 @@ namespace {
 inline uint8_t SpiHostToPort(spi_host_device_t host_id) {
   return static_cast<uint8_t>(host_id) + 1;
 }
+
+#if ROO_DISPLAY_HAS_SPI_INTERNAL_DMA
+// ESP-IDF 6.1 owns the DMA context by host. Earlier versions return it
+// directly and use its address for descriptor allocation and cleanup.
+void FreeDma(spi_host_device_t host, spi_dma_ctx_t* context) {
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 0)
+  spicommon_dma_chan_free(host);
+#else
+  spicommon_dma_chan_free(context);
+#endif
+}
+
+spi_dma_ctx_t* AllocateDma(spi_host_device_t host, int capacity) {
+  int actual = 0;
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 0)
+  if (spicommon_dma_chan_alloc(host, SPI_DMA_CH_AUTO, 0) != ESP_OK) {
+    return nullptr;
+  }
+  spi_dma_ctx_t* context = spi_bus_get_dma_ctx(host);
+  if (context == nullptr) {
+    spicommon_dma_chan_free(host);
+    return nullptr;
+  }
+  esp_err_t err = spicommon_dma_desc_alloc(host, capacity, &actual);
+#else
+  spi_dma_ctx_t* context = nullptr;
+  if (spicommon_dma_chan_alloc(host, SPI_DMA_CH_AUTO, &context) != ESP_OK ||
+      context == nullptr) {
+    return nullptr;
+  }
+  esp_err_t err = spicommon_dma_desc_alloc(context, capacity, &actual);
+#endif
+  if (err != ESP_OK || actual < capacity) {
+    FreeDma(host, context);
+    return nullptr;
+  }
+  return context;
+}
+#endif
 
 }  // namespace
 
@@ -71,26 +110,10 @@ void DmaController::begin() {
   // Try to acquire the DMA context from the SPI bus.
   dma_ctx_ = spi_bus_get_dma_ctx(host_id_);
   owned_dma_ctx_ = nullptr;
-  if (dma_ctx_ != nullptr) {
-    // Continue to interrupt setup below.
-  } else {
-    spi_dma_ctx_t* tmp_ctx = nullptr;
-    esp_err_t err =
-        spicommon_dma_chan_alloc(host_id_, SPI_DMA_CH_AUTO, &tmp_ctx);
-    if (err != ESP_OK || tmp_ctx == nullptr) {
-      dma_ctx_ = nullptr;
-      return;
-    }
-    int actual_max_transfer = 0;
-    err = spicommon_dma_desc_alloc(tmp_ctx, kDmaBufferCapacity,
-                                   &actual_max_transfer);
-    if (err != ESP_OK || actual_max_transfer < kDmaBufferCapacity) {
-      spicommon_dma_chan_free(tmp_ctx);
-      dma_ctx_ = nullptr;
-      return;
-    }
-    owned_dma_ctx_ = tmp_ctx;
-    dma_ctx_ = tmp_ctx;
+  if (dma_ctx_ == nullptr) {
+    owned_dma_ctx_ = AllocateDma(host_id_, kDmaBufferCapacity);
+    if (owned_dma_ctx_ == nullptr) return;
+    dma_ctx_ = owned_dma_ctx_;
   }
 
   uint8_t spi_port = SpiHostToPort(host_id_);
@@ -98,7 +121,7 @@ void DmaController::begin() {
   irq_dispatcher_ = GetIrqDispatcher(spi_port);
   if (irq_dispatcher_ == nullptr) {
     if (owned_dma_ctx_ != nullptr) {
-      spicommon_dma_chan_free(owned_dma_ctx_);
+      FreeDma(host_id_, owned_dma_ctx_);
       owned_dma_ctx_ = nullptr;
     }
     dma_ctx_ = nullptr;
@@ -124,7 +147,7 @@ void DmaController::end() {
 
   irq_dispatcher_ = nullptr;
   if (owned_dma_ctx_ != nullptr) {
-    spicommon_dma_chan_free(owned_dma_ctx_);
+    FreeDma(host_id_, owned_dma_ctx_);
     owned_dma_ctx_ = nullptr;
   }
 
